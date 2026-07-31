@@ -281,6 +281,9 @@ def render_report(
     <div class="metric"><span>Seed domains</span><strong>{inputs["domains"]}</strong></div>
     <div class="metric"><span>Seed IPs/CIDRs</span><strong>{inputs["targets"]}</strong></div>
     <div class="metric"><span>Discovered subdomains</span><strong>{inputs["subdomains"]}</strong></div>
+    <div class="metric"><span>Resolved IP addresses</span><strong>{inputs.get("resolved_ips", 0)}</strong></div>
+    <div class="metric"><span>IPs missing from CIDR</span><strong>{inputs.get("missing_ips", 0)}</strong></div>
+    <div class="metric"><span>Derived IP targets</span><strong>{inputs.get("derived_ips", 0)}</strong></div>
     <div class="metric"><span>Live web services</span><strong>{inputs["live_urls"]}</strong></div>
     <div class="metric"><span>Open services</span><strong>{total_services}</strong></div>
     <div class="metric"><span>DNS records</span><strong>{len(dns_records)}</strong></div>

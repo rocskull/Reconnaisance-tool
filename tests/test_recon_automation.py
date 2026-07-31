@@ -274,6 +274,61 @@ class ReconAutomationTests(unittest.TestCase):
             self.assertEqual(report["client"]["name"], "Example Client")
             self.assertEqual(report["run"]["health"], "DRY_RUN")
 
+    def test_domain_only_dry_run_creates_ip_inventory_artifacts(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            domains = root / "domains.txt"
+            output = root / "output"
+            domains.write_text("example.com\n", encoding="utf-8")
+
+            returncode = recon.main(
+                [
+                    "--domain-file",
+                    str(domains),
+                    "--output-dir",
+                    str(output),
+                    "--client-name",
+                    "Domain Only",
+                    "--dry-run",
+                ]
+            )
+
+            self.assertEqual(returncode, 0)
+            run_directory = next(
+                (output / "Domain_Only").iterdir()
+            )
+            self.assertTrue(
+                (
+                    run_directory
+                    / "dnsx"
+                    / "subdomain_ip_mapping.csv"
+                ).is_file()
+            )
+            self.assertTrue(
+                (
+                    run_directory
+                    / "dnsx"
+                    / "resolved_ip_addresses.txt"
+                ).is_file()
+            )
+            self.assertTrue(
+                (
+                    run_directory
+                    / "dnsx"
+                    / "missing_ips_from_cidr.txt"
+                ).is_file()
+            )
+            report = json.loads(
+                (run_directory / "report.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(report["summary"]["seed_targets"], 0)
+            self.assertEqual(
+                report["scope"]["derived_ip_targets"],
+                [],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

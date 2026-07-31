@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import csv
 import ipaddress
 import json
 import re
 import urllib.parse
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
@@ -29,6 +31,18 @@ TLS_PORTS = {
     8443,
     9443,
 }
+
+
+@dataclass(frozen=True)
+class DomainIpInventory:
+    """Files and normalized address sets from DNS/CIDR reconciliation."""
+
+    mapping_file: Path
+    resolved_file: Path
+    missing_file: Path
+    resolved_addresses: tuple[str, ...]
+    eligible_addresses: tuple[str, ...]
+    missing_addresses: tuple[str, ...]
 
 
 def unique(values: Iterable[str]) -> list[str]:
@@ -170,6 +184,171 @@ def parse_dnsx(path: Path, scope: Scope) -> tuple[list[str], list[dict]]:
         if candidate and scope.domain_allowed(str(candidate)):
             hosts.append(normalize_domain(str(candidate)))
     return sorted(set(hosts)), records
+
+
+def _canonical_ip(value: object) -> str | None:
+    """Return a canonical IP literal or ``None`` for non-address values."""
+
+    try:
+        return str(ipaddress.ip_address(str(value).strip().strip("[]")))
+    except ValueError:
+        return None
+
+
+def _dns_record_ips(record: dict) -> set[str]:
+    """Extract only A/AAAA answer addresses from one dnsx-style record."""
+
+    addresses: set[str] = set()
+    for key in ("a", "aaaa", "ip", "ips"):
+        value = record.get(key)
+        values = value if isinstance(value, (list, tuple, set)) else (value,)
+        for item in values:
+            if address := _canonical_ip(item):
+                addresses.add(address)
+
+    answers = record.get("answers")
+    if isinstance(answers, dict):
+        answers = [answers]
+    if isinstance(answers, list):
+        for answer in answers:
+            if not isinstance(answer, dict):
+                continue
+            record_type = str(
+                answer.get("type") or answer.get("record_type") or ""
+            ).upper()
+            if record_type not in {"A", "AAAA"}:
+                continue
+            value = (
+                answer.get("data")
+                or answer.get("value")
+                or answer.get("address")
+            )
+            if address := _canonical_ip(value):
+                addresses.add(address)
+    return addresses
+
+
+def extract_domain_ip_mapping(
+    records: Iterable[dict],
+    scope: Scope,
+) -> dict[str, tuple[str, ...]]:
+    """Map authorized DNS names to canonical A/AAAA addresses."""
+
+    mapping: dict[str, set[str]] = defaultdict(set)
+    for record in records:
+        candidate = (
+            record.get("host")
+            or record.get("input")
+            or record.get("name")
+        )
+        if not candidate:
+            continue
+        domain = normalize_domain(str(candidate))
+        if not scope.domain_allowed(domain):
+            continue
+        mapping[domain].update(_dns_record_ips(record))
+
+    def address_key(value: str) -> tuple[int, int]:
+        address = ipaddress.ip_address(value)
+        return address.version, int(address)
+
+    return {
+        domain: tuple(sorted(addresses, key=address_key))
+        for domain, addresses in sorted(mapping.items())
+        if addresses
+    }
+
+
+def write_domain_ip_inventory(
+    mapping: dict[str, tuple[str, ...]],
+    scope: Scope,
+    directory: Path,
+) -> DomainIpInventory:
+    """Write DNS/IP mapping, resolved-IP, and missing-from-CIDR artifacts.
+
+    The complete DNS address list remains evidence. ``eligible_addresses``
+    removes explicit exclusions and can safely feed domain-only downstream
+    targeting. ``missing_addresses`` is populated only when CIDRs were given.
+    """
+
+    directory.mkdir(parents=True, exist_ok=True)
+    mapping_file = directory / "subdomain_ip_mapping.csv"
+    resolved_file = directory / "resolved_ip_addresses.txt"
+    missing_file = directory / "missing_ips_from_cidr.txt"
+    def address_key(value: str) -> tuple[int, int]:
+        address = ipaddress.ip_address(value)
+        return address.version, int(address)
+
+    resolved_addresses = sorted(
+        {
+            address
+            for addresses in mapping.values()
+            for address in addresses
+        },
+        key=address_key,
+    )
+    eligible_addresses: list[str] = []
+    missing_addresses: list[str] = []
+    rows: list[tuple[str, str, str, str]] = []
+    for domain, addresses in mapping.items():
+        for address_text in addresses:
+            address = ipaddress.ip_address(address_text)
+            excluded = any(
+                address in network
+                for network in scope.excluded_networks
+                if network.version == address.version
+            )
+            matching_network = next(
+                (
+                    str(network)
+                    for network in scope.networks
+                    if network.version == address.version
+                    and address in network
+                ),
+                "",
+            )
+            if excluded:
+                status = "EXCLUDED"
+            elif matching_network:
+                status = "IN_CIDR_SCOPE"
+                eligible_addresses.append(address_text)
+            elif scope.networks:
+                status = "MISSING_FROM_CIDR"
+                eligible_addresses.append(address_text)
+                missing_addresses.append(address_text)
+            else:
+                status = "DERIVED_ACTIVE_TARGET"
+                eligible_addresses.append(address_text)
+            rows.append(
+                (domain, address_text, matching_network, status)
+            )
+
+    eligible_addresses = sorted(
+        set(eligible_addresses),
+        key=address_key,
+    )
+    missing_addresses = sorted(
+        set(missing_addresses),
+        key=address_key,
+    )
+    with mapping_file.open(
+        "w",
+        encoding="utf-8",
+        newline="",
+    ) as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("Subdomain", "IPAddress", "MatchedCIDR", "Status"))
+        writer.writerows(rows)
+    write_lines(resolved_file, resolved_addresses)
+    write_lines(missing_file, missing_addresses)
+    return DomainIpInventory(
+        mapping_file,
+        resolved_file,
+        missing_file,
+        tuple(resolved_addresses),
+        tuple(eligible_addresses),
+        tuple(missing_addresses),
+    )
 
 
 def parse_httpx(path: Path) -> tuple[list[str], list[dict]]:

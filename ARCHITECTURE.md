@@ -29,10 +29,17 @@ CLI and authorization inputs
 
 ## Safety invariants
 
-- Seed domain roots and IP/CIDR ranges are the only sources of active scope.
+- Seed domain roots and IP/CIDR ranges are the primary sources of active
+  scope. When no IP/CIDR range is supplied, non-excluded A/AAAA addresses
+  resolved from DNS-validated in-scope names become the downstream IP scope.
+- When an IP/CIDR scope is supplied, resolved addresses outside it are recorded
+  as reconciliation evidence and are never promoted automatically.
 - Passive ownership and internet-intelligence results are evidence only.
 - Every discovered domain, URL, endpoint, certificate name, and Naabu service
   is scope-checked before it can feed another active tool.
+- Domain-derived IP promotion occurs only at the DNS-to-discovery boundary and
+  creates a new immutable `RunContext`; the original seed scope is retained in
+  reports for auditability.
 - A failed DNS validation stage retains only explicit domain roots for the next
   active phase.
 - Tasks delete their declared output files before execution/retry.

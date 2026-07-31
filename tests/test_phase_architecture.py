@@ -1,16 +1,23 @@
 import inspect
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import recon_automation
 from recon_core.context import FrozenNamespace, RunContext
+from recon_core.execution import CommandResult
 from recon_core.phases import (
+    EnumerationOutput,
     run_discovery_phase,
     run_dns_phase,
     run_enrichment_phase,
     run_enumeration_phase,
     run_validation_phase,
 )
+from recon_core.scope import build_scope
 
 
 class PhaseArchitectureTests(unittest.TestCase):
@@ -51,6 +58,110 @@ class PhaseArchitectureTests(unittest.TestCase):
         self.assertEqual(arguments.modules, ("dnsx",))
         with self.assertRaises(AttributeError):
             arguments.modules = ()
+
+    def test_context_can_promote_domain_derived_ip_targets(self):
+        context = RunContext.create(
+            args=SimpleNamespace(dry_run=True, workers=1),
+            scope=build_scope(["example.com"], []),
+            profile_name="balanced",
+            modules=frozenset({"dnsx"}),
+            domains=["example.com"],
+            targets=[],
+            dirs={},
+            cloud_enum_command="cloud_enum",
+            naabu_ports="top-100",
+            naabu_rate=100,
+            nuclei_rate=10,
+            katana_depth=1,
+            nmap_default_scripts=False,
+            task_retries=0,
+        )
+
+        promoted = context.with_active_targets(["192.0.2.25"])
+
+        self.assertFalse(context.scope.ip_allowed("192.0.2.25"))
+        self.assertTrue(promoted.scope.ip_allowed("192.0.2.25"))
+        self.assertEqual(promoted.targets, ("192.0.2.25",))
+
+    def test_dns_phase_promotes_ips_when_cidr_is_absent(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            dirs = {
+                name: root / name
+                for name in ("dnsx", "puredns", "logs", "email", "subdomains")
+            }
+            for directory in dirs.values():
+                directory.mkdir(parents=True)
+            context = RunContext.create(
+                args=SimpleNamespace(
+                    dry_run=False,
+                    workers=1,
+                    puredns_resolvers=None,
+                    puredns_trusted_resolvers=None,
+                    dkim_selector=[],
+                ),
+                scope=build_scope(["example.com"], []),
+                profile_name="balanced",
+                modules=frozenset({"dnsx"}),
+                domains=["example.com"],
+                targets=[],
+                dirs=dirs,
+                cloud_enum_command="cloud_enum",
+                naabu_ports="top-100",
+                naabu_rate=100,
+                nuclei_rate=10,
+                katana_depth=1,
+                nmap_default_scripts=False,
+                task_retries=0,
+            )
+            enumeration = EnumerationOutput(
+                (),
+                ("app.example.com",),
+                (),
+                (),
+                root / "all_subdomains.txt",
+                root / "asnmap.jsonl",
+                root / "uncover.jsonl",
+                (),
+            )
+
+            def fake_parallel(tasks, workers, dry_run):
+                results = []
+                for task in tasks:
+                    if task.expected_outputs:
+                        task.expected_outputs[0].write_text(
+                            json.dumps(
+                                {
+                                    "host": "app.example.com",
+                                    "a": ["192.0.2.25"],
+                                }
+                            )
+                            + "\n",
+                            encoding="utf-8",
+                        )
+                    results.append(
+                        CommandResult(
+                            task.name,
+                            task.command,
+                            0,
+                            0.0,
+                            "ok",
+                        )
+                    )
+                return results
+
+            with mock.patch(
+                "recon_core.phases.dns.run_parallel",
+                side_effect=fake_parallel,
+            ):
+                output = run_dns_phase(context, enumeration)
+
+        self.assertEqual(output.derived_ip_targets, ("192.0.2.25",))
+        self.assertIn("192.0.2.25", output.all_targets)
+        self.assertEqual(
+            output.domain_ip_mapping["app.example.com"],
+            ("192.0.2.25",),
+        )
 
 
 if __name__ == "__main__":

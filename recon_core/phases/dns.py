@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
+from typing import Mapping
 
 from ..artifacts import (
+    extract_domain_ip_mapping,
     parse_dnsx,
     read_targets,
     unique,
+    write_domain_ip_inventory,
     write_lines,
 )
 from ..context import RunContext
@@ -36,6 +40,14 @@ class DnsOutput:
     dns_records_json: Path
     email_dns_json: Path
     puredns_output: Path
+    domain_ip_mapping: Mapping[str, tuple[str, ...]]
+    resolved_ip_addresses: tuple[str, ...]
+    missing_ip_addresses: tuple[str, ...]
+    active_network_targets: tuple[str, ...]
+    derived_ip_targets: tuple[str, ...]
+    domain_ip_mapping_file: Path
+    resolved_ip_file: Path
+    missing_ip_file: Path
 
 
 def run_dns_phase(
@@ -117,6 +129,7 @@ def run_dns_phase(
 
     dns_validation_json = dirs["dnsx"] / "validated.jsonl"
     dns_records_json = dirs["dnsx"] / "records.jsonl"
+    validation_dns_records: list[dict] = []
     dns_records: list[dict] = []
     validated_domains = (
         dns_candidates
@@ -147,7 +160,7 @@ def run_dns_phase(
             context.dry_run,
         )
         results.extend(validation_results)
-        parsed_domains, _ = parse_dnsx(
+        parsed_domains, validation_dns_records = parse_dnsx(
             dns_validation_json,
             context.scope,
         )
@@ -262,8 +275,46 @@ def run_dns_phase(
         dirs["subdomains"] / "validated_subdomains.txt",
         validated_subdomains,
     )
+    domain_ip_mapping = extract_domain_ip_mapping(
+        [*validation_dns_records, *dns_records],
+        context.scope,
+    )
+    ip_inventory = write_domain_ip_inventory(
+        domain_ip_mapping,
+        context.scope,
+        dirs["dnsx"],
+    )
+    derived_ip_targets: list[str] = []
+    if context.scope.networks:
+        active_network_targets = list(context.targets)
+        if ip_inventory.missing_addresses:
+            console(
+                f"[!] {len(ip_inventory.missing_addresses)} resolved IP "
+                "address(es) are outside the supplied CIDR scope; "
+                f"evidence: {ip_inventory.missing_file}"
+            )
+    else:
+        derived_ip_targets = list(ip_inventory.eligible_addresses)
+        active_network_targets = list(derived_ip_targets)
+        if derived_ip_targets:
+            console(
+                f"[+] No CIDR scope supplied; promoting "
+                f"{len(derived_ip_targets)} domain-derived IP address(es) "
+                "to the downstream active target set."
+            )
+        elif not context.dry_run:
+            console(
+                "[!] No CIDR scope was supplied and DNS produced no "
+                "eligible IP addresses; IP-based downstream tasks may "
+                "have no targets."
+            )
+
     all_targets = unique(
-        [*context.targets, *context.domains, *validated_subdomains]
+        [
+            *active_network_targets,
+            *context.domains,
+            *validated_subdomains,
+        ]
     )
     all_targets_file = dirs["dnsx"].parent / "all_targets.txt"
     write_lines(all_targets_file, all_targets)
@@ -283,4 +334,12 @@ def run_dns_phase(
         dns_records_json,
         email_dns_json,
         puredns_output,
+        MappingProxyType(dict(domain_ip_mapping)),
+        ip_inventory.resolved_addresses,
+        ip_inventory.missing_addresses,
+        tuple(active_network_targets),
+        tuple(derived_ip_targets),
+        ip_inventory.mapping_file,
+        ip_inventory.resolved_file,
+        ip_inventory.missing_file,
     )

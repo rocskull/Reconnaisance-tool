@@ -39,6 +39,64 @@ class EnumerationOutput:
     rdap_summaries: tuple[dict, ...]
 
 
+def _build_network_target_tasks(
+    context: RunContext,
+    targets: tuple[str, ...] | list[str],
+) -> list[CommandTask]:
+    """Build enumeration tasks that accept IP or CIDR targets."""
+
+    dirs = context.dirs
+    modules = context.modules
+    tasks: list[CommandTask] = []
+    if "sslscan" in modules:
+        for target in targets:
+            if is_network(target):
+                console(
+                    f"[!] sslscan skipped for network range {target}; "
+                    "provide individual hosts for SSL."
+                )
+                continue
+            filename = safe_name(target)
+            tasks.append(
+                CommandTask(
+                    f"sslscan:{target}",
+                    ["sslscan", target],
+                    stdout_file=dirs["sslscan"] / f"{filename}.txt",
+                    log_file=dirs["logs"] / f"sslscan_{filename}.log",
+                )
+            )
+
+    for target in targets:
+        filename = safe_name(target)
+        if "asnmap" in modules:
+            tasks.append(
+                CommandTask(
+                    f"asnmap:{target}",
+                    ["asnmap", "-ip", target, "-json", "-silent"],
+                    stdout_file=(
+                        dirs["asnmap"] / f"network_{filename}.jsonl"
+                    ),
+                    log_file=(
+                        dirs["logs"] / f"asnmap_network_{filename}.log"
+                    ),
+                )
+            )
+        if "uncover" in modules:
+            tasks.append(
+                CommandTask(
+                    f"uncover:{target}",
+                    ["uncover", "-query", target, "-json", "-silent"],
+                    stdout_file=(
+                        dirs["uncover"] / f"network_{filename}.jsonl"
+                    ),
+                    log_file=(
+                        dirs["logs"] / f"uncover_network_{filename}.log"
+                    ),
+                )
+            )
+    return tasks
+
+
 def _run_rdap(context: RunContext) -> tuple[list[CommandResult], list[dict]]:
     results: list[CommandResult] = []
     summaries: list[dict] = []
@@ -204,44 +262,9 @@ def run_enumeration_phase(context: RunContext) -> EnumerationOutput:
                 )
             )
 
-    if "sslscan" in modules:
-        for target in context.targets:
-            if is_network(target):
-                console(
-                    f"[!] sslscan skipped for network range {target}; "
-                    "provide individual hosts for SSL."
-                )
-                continue
-            filename = safe_name(target)
-            tasks.append(
-                CommandTask(
-                    f"sslscan:{target}",
-                    ["sslscan", target],
-                    stdout_file=dirs["sslscan"] / f"{filename}.txt",
-                    log_file=dirs["logs"] / f"sslscan_{filename}.log",
-                )
-            )
-
-    for target in context.targets:
-        filename = safe_name(target)
-        if "asnmap" in modules:
-            tasks.append(
-                CommandTask(
-                    f"asnmap:{target}",
-                    ["asnmap", "-ip", target, "-json", "-silent"],
-                    stdout_file=dirs["asnmap"] / f"network_{filename}.jsonl",
-                    log_file=dirs["logs"] / f"asnmap_network_{filename}.log",
-                )
-            )
-        if "uncover" in modules:
-            tasks.append(
-                CommandTask(
-                    f"uncover:{target}",
-                    ["uncover", "-query", target, "-json", "-silent"],
-                    stdout_file=dirs["uncover"] / f"network_{filename}.jsonl",
-                    log_file=dirs["logs"] / f"uncover_network_{filename}.log",
-                )
-            )
+    tasks.extend(
+        _build_network_target_tasks(context, context.targets)
+    )
 
     console(f"[+] Phase 1: running {len(tasks)} enumeration tasks")
     results.extend(
@@ -299,3 +322,39 @@ def run_enumeration_phase(context: RunContext) -> EnumerationOutput:
         uncover_combined,
         tuple(rdap_summaries),
     )
+
+
+def run_derived_target_enumeration(
+    context: RunContext,
+    targets: tuple[str, ...] | list[str],
+    enumeration: EnumerationOutput,
+) -> tuple[CommandResult, ...]:
+    """Run IP-aware enumeration tools for domain-derived addresses.
+
+    RDAP is intentionally excluded because its ownership lookups remain
+    limited to explicit seed targets.
+    """
+
+    if not targets:
+        return ()
+    tasks = _build_network_target_tasks(context, targets)
+    console(
+        f"[+] Phase 2b: running {len(tasks)} IP-aware task(s) against "
+        f"{len(targets)} domain-derived address(es)"
+    )
+    results = run_parallel(
+        tasks,
+        context.workers,
+        context.dry_run,
+    )
+    if "asnmap" in context.modules:
+        concatenate_files(
+            context.dirs["asnmap"].glob("*.jsonl"),
+            enumeration.asnmap_combined,
+        )
+    if "uncover" in context.modules:
+        concatenate_files(
+            context.dirs["uncover"].glob("*.jsonl"),
+            enumeration.uncover_combined,
+        )
+    return tuple(results)

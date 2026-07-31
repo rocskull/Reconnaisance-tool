@@ -84,8 +84,33 @@ DoS- and fuzz-tagged Nuclei templates remain excluded unless
 ## Scope controls
 
 The domain file defines authorized domain roots. Discovered names must equal or
-be a subdomain of one of those roots. The IP/CIDR file defines authorized
-network ranges.
+be a subdomain of one of those roots. The optional IP/CIDR file defines
+authorized network ranges.
+
+After DNS validation, the framework creates a subdomain-to-A/AAAA mapping and
+compares every resolved address with the supplied IP/CIDR scope. Addresses not
+covered by that scope are written to `dnsx/missing_ips_from_cidr.txt` and are
+not promoted as explicit IP targets. Authorized hostname checks still follow
+the domain scope.
+
+When `--cidr-file` is omitted or empty, non-excluded A/AAAA addresses resolved
+from authorized domain names become the effective downstream IP scope. They
+are added to `all_targets.txt`, receive the applicable IP-aware ASNMap,
+Uncover, and SSLScan checks, and are accepted by Naabu, httpx, Nmap, TLS, WAF,
+screenshot, and validation stages. Domain names remain in the target set for
+virtual-host and certificate-aware checks:
+
+```bash
+python recon_automation.py \
+  --domain-file domains.txt \
+  --client-name "Example Corp" \
+  --output-dir ./recon-results
+```
+
+DNS resolution does not prove ownership of shared hosting or CDN
+infrastructure. Use domain-only mode only when the written authorization
+explicitly permits testing the resolved infrastructure. IP/CIDR exclusions
+still take precedence and can never become derived active targets.
 
 Provide exclusions one per line:
 
@@ -325,6 +350,9 @@ Important artifacts include:
 - `report.sarif` - CI/code-scanning compatible findings
 - `all_targets.txt` - final active-scan input
 - `subdomains/validated_subdomains.txt`
+- `dnsx/subdomain_ip_mapping.csv` - domain/IP mapping with CIDR match status
+- `dnsx/resolved_ip_addresses.txt` - complete canonical A/AAAA inventory
+- `dnsx/missing_ips_from_cidr.txt` - resolved IPs outside supplied CIDRs
 - `dnsx/records.jsonl` and `email/dns_posture.jsonl`
 - `httpx/alive_urls.txt`
 - `naabu/results.jsonl`

@@ -139,7 +139,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--cidr-file",
         type=Path,
-        help="File containing IPs and CIDRs",
+        help=(
+            "Optional file containing IPs and CIDRs; when omitted, "
+            "authorized domain A/AAAA results become downstream IP targets"
+        ),
     )
     parser.add_argument(
         "--domain-file",

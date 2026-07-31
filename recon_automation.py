@@ -93,6 +93,7 @@ from recon_core.html_report import relative_link, render_report
 from recon_core.phases import (
     run_discovery_phase,
     run_dns_phase,
+    run_derived_target_enumeration,
     run_enrichment_phase,
     run_enumeration_phase,
     run_validation_phase,
@@ -186,20 +187,28 @@ def _load_authorized_scope(args) -> tuple[
 
     client_name = require_client_name(args.client_name)
     output_root = require_output_root(args.output_dir)
-    cidr_file = require_input_path(
-        args.cidr_file,
-        "Enter path to CIDR/IP file: ",
-    )
     domain_file = require_input_path(
         args.domain_file,
         "Enter path to Domain file: ",
     )
-    raw_targets = read_targets(cidr_file)
+    raw_targets: list[str] = []
+    if args.cidr_file is not None:
+        cidr_file = require_input_path(
+            args.cidr_file,
+            "Enter path to CIDR/IP file: ",
+        )
+        raw_targets = read_targets(cidr_file)
     domains = unique(
         normalize_domain(value) for value in read_targets(domain_file)
     )
     if not raw_targets and not domains:
         raise ValueError("Both input files are empty.")
+    if not raw_targets:
+        console(
+            "[!] Domain-only mode: resolved A/AAAA addresses will become "
+            "downstream active scan targets. Confirm authorization covers "
+            "the resolved infrastructure, including shared hosting."
+        )
 
     exclusions: list[str] = []
     if args.exclude_file:
@@ -436,6 +445,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         katana_depth,
         nmap_default_scripts,
     ) = _resolve_profile(args)
+    if not scope.networks and domains and "dnsx" not in modules:
+        modules = frozenset({*modules, "dnsx"})
+        console(
+            "[i] Domain-only mode enabled dnsx to build the required "
+            "subdomain-to-IP inventory."
+        )
     try:
         cloud_enum_command = _prepare_tools(args, modules)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
@@ -519,20 +534,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     enumeration = run_enumeration_phase(context)
     dns = run_dns_phase(context, enumeration)
-    discovery = run_discovery_phase(context, dns)
+    active_context = context.with_active_targets(
+        list(dns.active_network_targets)
+    )
+    derived_enumeration_results = run_derived_target_enumeration(
+        active_context,
+        list(dns.derived_ip_targets),
+        enumeration,
+    )
+    discovery = run_discovery_phase(active_context, dns)
     enrichment = run_enrichment_phase(
-        context,
+        active_context,
         enumeration,
         dns,
         discovery,
     )
     validation = run_validation_phase(
-        context,
+        active_context,
         enrichment,
     )
     results = [
         *enumeration.results,
         *dns.results,
+        *derived_enumeration_results,
         *discovery.results,
         *enrichment.results,
         *validation.results,
@@ -577,7 +601,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     observations = build_observations(
         domains,
-        targets,
+        active_context.targets,
         enrichment.validated_subdomains,
         enrichment.live_urls,
         enrichment.endpoints,
@@ -630,6 +654,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             dirs["subdomains"] / "validated_subdomains.txt"
         ),
         "DNS records": dns.dns_records_json,
+        "Subdomain to IP mapping": dns.domain_ip_mapping_file,
+        "Resolved IP addresses": dns.resolved_ip_file,
+        "IPs missing from supplied CIDR": dns.missing_ip_file,
         "RDAP ownership evidence": dirs["rdap"],
         "PureDNS validation": dns.puredns_output,
         "Email DNS posture": dns.email_dns_json,
@@ -693,16 +720,38 @@ def main(argv: Sequence[str] | None = None) -> int:
             "networks": [
                 str(network) for network in scope.networks
             ],
+            "effective_active_networks": [
+                str(network)
+                for network in active_context.scope.networks
+            ],
             "excluded_domains": list(scope.excluded_domains),
             "excluded_networks": [
                 str(network) for network in scope.excluded_networks
             ],
             "fingerprint": state_fingerprint,
             "rejected_services": list(discovery.rejected_services),
+            "domain_ip_mapping": {
+                domain: list(addresses)
+                for domain, addresses in dns.domain_ip_mapping.items()
+            },
+            "resolved_ip_addresses": list(
+                dns.resolved_ip_addresses
+            ),
+            "missing_ip_addresses": list(
+                dns.missing_ip_addresses
+            ),
+            "derived_ip_targets": list(dns.derived_ip_targets),
         },
         "summary": {
             "seed_domains": len(domains),
             "seed_targets": len(targets),
+            "resolved_ip_addresses": len(
+                dns.resolved_ip_addresses
+            ),
+            "missing_ip_addresses": len(
+                dns.missing_ip_addresses
+            ),
+            "derived_ip_targets": len(dns.derived_ip_targets),
             "validated_subdomains": len(
                 enrichment.validated_subdomains
             ),
@@ -766,6 +815,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             "domains": len(domains),
             "targets": len(targets),
             "subdomains": len(enumeration.subdomains),
+            "resolved_ips": len(dns.resolved_ip_addresses),
+            "missing_ips": len(dns.missing_ip_addresses),
+            "derived_ips": len(dns.derived_ip_targets),
             "live_urls": len(enrichment.live_urls),
         },
         enrichment.live_records,

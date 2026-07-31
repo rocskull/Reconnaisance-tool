@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from .scope import Scope
+from .scope import Scope, parse_network
 
 
 def _freeze_value(value: Any) -> Any:
@@ -71,6 +71,29 @@ class RunContext:
     katana_depth: int
     nmap_default_scripts: bool
     task_retries: int
+
+    def with_active_targets(
+        self,
+        targets: list[str] | tuple[str, ...],
+    ) -> "RunContext":
+        """Return a new context whose IP scope matches downstream targets."""
+
+        networks = tuple(
+            network
+            for value in targets
+            if (network := parse_network(value)) is not None
+        )
+        active_scope = Scope(
+            domains=self.scope.domains,
+            networks=networks,
+            excluded_domains=self.scope.excluded_domains,
+            excluded_networks=self.scope.excluded_networks,
+        )
+        return replace(
+            self,
+            targets=tuple(targets),
+            scope=active_scope,
+        )
 
     @classmethod
     def create(

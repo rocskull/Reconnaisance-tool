@@ -18,6 +18,11 @@ from recon_core import (
     query_rdap,
     write_consolidated_reports,
 )
+from recon_core.artifacts import (
+    extract_domain_ip_mapping,
+    write_domain_ip_inventory,
+)
+from recon_core.scope import build_scope
 
 
 @dataclass
@@ -26,6 +31,96 @@ class Result:
 
 
 class ReconCoreTests(unittest.TestCase):
+    def test_domain_ip_inventory_reconciles_cidr_and_exclusions(self):
+        scope = build_scope(
+            ["example.com"],
+            ["192.0.2.0/30"],
+            ["2001:db8::2"],
+        )
+        records = [
+            {
+                "host": "app.example.com",
+                "a": ["192.0.2.1", "198.51.100.7"],
+                "aaaa": ["2001:db8::1", "2001:db8::2"],
+            },
+            {
+                "host": "api.example.com",
+                "answers": [
+                    {"type": "A", "data": "192.0.2.2"},
+                    {"type": "CNAME", "data": "edge.example.net"},
+                ],
+            },
+            {
+                "host": "outside.example.net",
+                "a": ["203.0.113.10"],
+            },
+        ]
+        mapping = extract_domain_ip_mapping(records, scope)
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            inventory = write_domain_ip_inventory(
+                mapping,
+                scope,
+                Path(temporary_directory),
+            )
+            with inventory.mapping_file.open(
+                encoding="utf-8",
+                newline="",
+            ) as handle:
+                rows = list(csv.DictReader(handle))
+
+        self.assertEqual(
+            mapping["api.example.com"],
+            ("192.0.2.2",),
+        )
+        self.assertNotIn("outside.example.net", mapping)
+        self.assertEqual(
+            set(inventory.missing_addresses),
+            {"198.51.100.7", "2001:db8::1"},
+        )
+        self.assertIn("2001:db8::2", inventory.resolved_addresses)
+        self.assertNotIn("2001:db8::2", inventory.eligible_addresses)
+        statuses = {
+            (row["Subdomain"], row["IPAddress"]): row["Status"]
+            for row in rows
+        }
+        self.assertEqual(
+            statuses[("app.example.com", "192.0.2.1")],
+            "IN_CIDR_SCOPE",
+        )
+        self.assertEqual(
+            statuses[("app.example.com", "2001:db8::2")],
+            "EXCLUDED",
+        )
+
+    def test_domain_only_inventory_creates_derived_targets(self):
+        scope = build_scope(
+            ["example.com"],
+            [],
+            ["198.51.100.9"],
+        )
+        mapping = extract_domain_ip_mapping(
+            [
+                {
+                    "host": "app.example.com",
+                    "a": ["192.0.2.25", "198.51.100.9"],
+                }
+            ],
+            scope,
+        )
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            inventory = write_domain_ip_inventory(
+                mapping,
+                scope,
+                Path(temporary_directory),
+            )
+
+        self.assertEqual(
+            inventory.eligible_addresses,
+            ("192.0.2.25",),
+        )
+        self.assertEqual(inventory.missing_addresses, ())
+
     def test_client_name_and_run_directory_are_safe_and_unique(self):
         self.assertEqual(normalize_client_name("  ACME / North  "), "ACME_North")
         with tempfile.TemporaryDirectory() as temporary_directory:
