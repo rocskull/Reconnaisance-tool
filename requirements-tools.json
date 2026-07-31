@@ -1,0 +1,329 @@
+{
+  "schema_version": 1,
+  "description": "External Recon Tool command requirements and approved installation sources.",
+  "native_modules": ["rdap"],
+  "runtime_dependencies": {
+    "python": "3.10 or newer (DNSRecon and theHarvester currently require Python 3.12 or newer when installed from source)",
+    "network": "Internet access is required for package and source downloads",
+    "privileges": "Kali apt and EyeWitness setup may request sudo; Windows Nmap and EyeWitness installation may require an Administrator terminal"
+  },
+  "tools": [
+    {
+      "id": "subfinder",
+      "name": "Subfinder",
+      "commands": ["subfinder"],
+      "modules": ["subfinder"],
+      "dependencies": ["pdtm"],
+      "homepage": "https://github.com/projectdiscovery/subfinder",
+      "install": {
+        "kali": {"method": "pdtm", "package": "subfinder"},
+        "windows": {"method": "pdtm", "package": "subfinder"}
+      }
+    },
+    {
+      "id": "assetfinder",
+      "name": "Assetfinder",
+      "commands": ["assetfinder"],
+      "modules": ["assetfinder"],
+      "dependencies": ["go"],
+      "homepage": "https://github.com/tomnomnom/assetfinder",
+      "install": {
+        "kali": {"method": "go", "package": "github.com/tomnomnom/assetfinder@v0.1.1"},
+        "windows": {"method": "go", "package": "github.com/tomnomnom/assetfinder@v0.1.1"}
+      }
+    },
+    {
+      "id": "amass",
+      "name": "OWASP Amass",
+      "commands": ["amass"],
+      "modules": ["amass"],
+      "dependencies": ["go"],
+      "homepage": "https://owasp-amass.github.io/docs/",
+      "install": {
+        "kali": {"method": "go", "package": "github.com/owasp-amass/amass/v5/cmd/amass@v5.1.1", "env": {"CGO_ENABLED": "0"}},
+        "windows": {"method": "go", "package": "github.com/owasp-amass/amass/v5/cmd/amass@v5.1.1", "env": {"CGO_ENABLED": "0"}}
+      }
+    },
+    {
+      "id": "asnmap",
+      "name": "ASNMap",
+      "commands": ["asnmap"],
+      "modules": ["asnmap"],
+      "dependencies": ["pdtm"],
+      "homepage": "https://github.com/projectdiscovery/asnmap",
+      "install": {
+        "kali": {"method": "pdtm", "package": "asnmap"},
+        "windows": {"method": "pdtm", "package": "asnmap"}
+      }
+    },
+    {
+      "id": "uncover",
+      "name": "Uncover",
+      "commands": ["uncover"],
+      "modules": ["uncover"],
+      "dependencies": ["pdtm"],
+      "homepage": "https://github.com/projectdiscovery/uncover",
+      "install": {
+        "kali": {"method": "pdtm", "package": "uncover"},
+        "windows": {"method": "pdtm", "package": "uncover"}
+      }
+    },
+    {
+      "id": "dnsrecon",
+      "name": "DNSRecon",
+      "commands": ["dnsrecon"],
+      "modules": ["dnsrecon"],
+      "dependencies": ["python>=3.12", "git", "pipx"],
+      "homepage": "https://github.com/darkoperator/dnsrecon",
+      "install": {
+        "kali": {"method": "apt", "package": "dnsrecon"},
+        "windows": {"method": "pipx", "package": "git+https://github.com/darkoperator/dnsrecon.git"}
+      }
+    },
+    {
+      "id": "theharvester",
+      "name": "theHarvester",
+      "commands": ["theHarvester"],
+      "modules": ["harvester"],
+      "dependencies": ["python>=3.12", "git", "pipx"],
+      "homepage": "https://github.com/laramies/theHarvester",
+      "install": {
+        "kali": {"method": "apt", "package": "theharvester"},
+        "windows": {
+          "method": "pipx",
+          "package": "git+https://github.com/laramies/theHarvester.git",
+          "python_minimum": "3.12",
+          "playwright_browser": "chromium"
+        }
+      }
+    },
+    {
+      "id": "cloud_enum",
+      "name": "Cloud Enum",
+      "commands": ["cloud_enum", "cloud_enum.py"],
+      "modules": ["cloud"],
+      "dependencies": ["python", "git", "pipx"],
+      "homepage": "https://github.com/initstring/cloud_enum",
+      "install": {
+        "kali": {"method": "pipx", "package": "git+https://github.com/initstring/cloud_enum.git"},
+        "windows": {"method": "pipx", "package": "git+https://github.com/initstring/cloud_enum.git"}
+      }
+    },
+    {
+      "id": "sslscan",
+      "name": "SSLScan",
+      "commands": ["sslscan"],
+      "modules": ["sslscan"],
+      "dependencies": ["OpenSSL (bundled in the Windows release)"],
+      "homepage": "https://github.com/rbsec/sslscan",
+      "install": {
+        "kali": {"method": "apt", "package": "sslscan"},
+        "windows": {"method": "github_release_zip", "repository": "rbsec/sslscan", "asset_regex": "(?i)(?=.*(?:win|windows))(?=.*(?:x64|64)).*\\.zip$"}
+      }
+    },
+    {
+      "id": "gau",
+      "name": "GAU",
+      "commands": ["gau"],
+      "modules": ["gau"],
+      "dependencies": ["go"],
+      "homepage": "https://github.com/lc/gau",
+      "install": {
+        "kali": {"method": "go", "package": "github.com/lc/gau/v2/cmd/gau@v2.2.4"},
+        "windows": {"method": "go", "package": "github.com/lc/gau/v2/cmd/gau@v2.2.4"}
+      }
+    },
+    {
+      "id": "alterx",
+      "name": "AlterX",
+      "commands": ["alterx"],
+      "modules": ["alterx"],
+      "dependencies": ["pdtm"],
+      "homepage": "https://github.com/projectdiscovery/alterx",
+      "install": {
+        "kali": {"method": "pdtm", "package": "alterx"},
+        "windows": {"method": "pdtm", "package": "alterx"}
+      }
+    },
+    {
+      "id": "dnsx",
+      "name": "dnsx",
+      "commands": ["dnsx"],
+      "modules": ["dnsx", "email"],
+      "dependencies": ["pdtm"],
+      "homepage": "https://github.com/projectdiscovery/dnsx",
+      "install": {
+        "kali": {"method": "pdtm", "package": "dnsx"},
+        "windows": {"method": "pdtm", "package": "dnsx"}
+      }
+    },
+    {
+      "id": "httpx",
+      "name": "ProjectDiscovery httpx",
+      "commands": ["httpx", "httpx-toolkit"],
+      "modules": ["httpx"],
+      "dependencies": ["pdtm"],
+      "homepage": "https://github.com/projectdiscovery/httpx",
+      "install": {
+        "kali": {"method": "pdtm", "package": "httpx"},
+        "windows": {"method": "pdtm", "package": "httpx"}
+      }
+    },
+    {
+      "id": "naabu",
+      "name": "Naabu",
+      "commands": ["naabu"],
+      "modules": ["naabu"],
+      "dependencies": ["pdtm", "elevated privileges recommended for SYN scans"],
+      "homepage": "https://github.com/projectdiscovery/naabu",
+      "install": {
+        "kali": {"method": "pdtm", "package": "naabu"},
+        "windows": {"method": "pdtm", "package": "naabu"}
+      }
+    },
+    {
+      "id": "nmap",
+      "name": "Nmap",
+      "commands": ["nmap"],
+      "modules": ["nmap"],
+      "dependencies": ["Npcap on Windows (Nmap installer component)"],
+      "homepage": "https://nmap.org/",
+      "install": {
+        "kali": {"method": "apt", "package": "nmap"},
+        "windows": {"method": "winget", "package": "Insecure.Nmap"}
+      }
+    },
+    {
+      "id": "katana",
+      "name": "Katana",
+      "commands": ["katana"],
+      "modules": ["katana"],
+      "dependencies": ["pdtm", "Chrome/Chromium only for headless mode"],
+      "homepage": "https://github.com/projectdiscovery/katana",
+      "install": {
+        "kali": {"method": "pdtm", "package": "katana"},
+        "windows": {"method": "pdtm", "package": "katana"}
+      }
+    },
+    {
+      "id": "tlsx",
+      "name": "TLSx",
+      "commands": ["tlsx"],
+      "modules": ["tlsx"],
+      "dependencies": ["pdtm"],
+      "homepage": "https://github.com/projectdiscovery/tlsx",
+      "install": {
+        "kali": {"method": "pdtm", "package": "tlsx"},
+        "windows": {"method": "pdtm", "package": "tlsx"}
+      }
+    },
+    {
+      "id": "wafw00f",
+      "name": "WAFW00F",
+      "commands": ["wafw00f"],
+      "modules": ["wafw00f"],
+      "dependencies": ["python", "pipx"],
+      "homepage": "https://github.com/EnableSecurity/wafw00f",
+      "install": {
+        "kali": {"method": "apt", "package": "wafw00f"},
+        "windows": {"method": "pipx", "package": "wafw00f"}
+      }
+    },
+    {
+      "id": "ffuf",
+      "name": "ffuf",
+      "commands": ["ffuf"],
+      "modules": ["ffuf"],
+      "dependencies": ["go"],
+      "homepage": "https://github.com/ffuf/ffuf",
+      "install": {
+        "kali": {"method": "go", "package": "github.com/ffuf/ffuf/v2@v2.1.0"},
+        "windows": {"method": "go", "package": "github.com/ffuf/ffuf/v2@v2.1.0"}
+      }
+    },
+    {
+      "id": "nuclei",
+      "name": "Nuclei",
+      "commands": ["nuclei"],
+      "modules": ["nuclei", "takeover"],
+      "dependencies": ["pdtm", "nuclei-templates (downloaded by Nuclei when required)"],
+      "homepage": "https://github.com/projectdiscovery/nuclei",
+      "install": {
+        "kali": {"method": "pdtm", "package": "nuclei"},
+        "windows": {"method": "pdtm", "package": "nuclei"}
+      }
+    },
+    {
+      "id": "eyewitness",
+      "name": "EyeWitness",
+      "commands": ["eyewitness", "EyeWitness.py"],
+      "modules": ["eyewitness"],
+      "dependencies": ["python", "git", "Python venv", "Chrome/Chromium", "ChromeDriver"],
+      "homepage": "https://github.com/RedSiege/EyeWitness",
+      "install": {
+        "kali": {"method": "eyewitness_setup", "repository": "https://github.com/RedSiege/EyeWitness.git"},
+        "windows": {"method": "eyewitness_setup", "repository": "https://github.com/RedSiege/EyeWitness.git"}
+      }
+    },
+    {
+      "id": "trufflehog",
+      "name": "TruffleHog",
+      "commands": ["trufflehog"],
+      "modules": ["secrets"],
+      "dependencies": ["go"],
+      "homepage": "https://github.com/trufflesecurity/trufflehog",
+      "install": {
+        "kali": {"method": "go", "package": "github.com/trufflesecurity/trufflehog/v3@v3.95.2"},
+        "windows": {"method": "go", "package": "github.com/trufflesecurity/trufflehog/v3@v3.95.2"}
+      }
+    },
+    {
+      "id": "puredns",
+      "name": "PureDNS",
+      "commands": ["puredns"],
+      "modules": ["puredns"],
+      "dependencies": ["go", "massdns", "curated public and trusted resolver lists recommended"],
+      "homepage": "https://github.com/d3mondev/puredns",
+      "install": {
+        "kali": {"method": "go", "package": "github.com/d3mondev/puredns/v2@v2.1.1"},
+        "windows": {"method": "go", "package": "github.com/d3mondev/puredns/v2@v2.1.1"}
+      }
+    },
+    {
+      "id": "testssl",
+      "name": "testssl.sh",
+      "commands": ["testssl.sh", "testssl"],
+      "modules": ["testssl"],
+      "dependencies": ["Bash 3.2 or newer", "standard Unix utilities"],
+      "homepage": "https://github.com/testssl/testssl.sh",
+      "install": {
+        "kali": {"method": "apt", "package": "testssl.sh"},
+        "windows": {"method": "manual", "instructions": "Install testssl.sh 3.2.3 under WSL2, MSYS2, or Cygwin and place its launcher on PATH."}
+      }
+    },
+    {
+      "id": "zap",
+      "name": "OWASP ZAP Baseline",
+      "commands": ["zap-baseline.py"],
+      "modules": ["zap"],
+      "dependencies": ["Python", "Java or the official ZAP container/runtime"],
+      "homepage": "https://www.zaproxy.org/docs/docker/baseline-scan/",
+      "install": {
+        "kali": {"method": "manual", "instructions": "Install the official OWASP ZAP package or container and expose zap-baseline.py on PATH."},
+        "windows": {"method": "manual", "instructions": "Install OWASP ZAP or use its official container and expose zap-baseline.py on PATH."}
+      }
+    },
+    {
+      "id": "gitleaks",
+      "name": "Gitleaks",
+      "commands": ["gitleaks"],
+      "modules": ["gitleaks"],
+      "dependencies": ["go"],
+      "homepage": "https://github.com/gitleaks/gitleaks",
+      "install": {
+        "kali": {"method": "go", "package": "github.com/gitleaks/gitleaks/v8@v8.30.1"},
+        "windows": {"method": "go", "package": "github.com/gitleaks/gitleaks/v8@v8.30.1"}
+      }
+    }
+  ]
+}
