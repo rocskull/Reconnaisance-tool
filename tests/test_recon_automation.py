@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import recon_automation as recon
@@ -27,6 +28,80 @@ class ReconAutomationTests(unittest.TestCase):
             ["192.0.2.0/29"], scope.excluded_networks
         )
         self.assertEqual(targets, ["192.0.2.0/30"])
+
+    def test_exact_scope_accepts_seed_subdomains_without_their_children(self):
+        scope = recon.build_scope(
+            ["portal.example.com", "api.example.com"],
+            [],
+            allow_subdomains=False,
+        )
+
+        self.assertTrue(scope.domain_allowed("portal.example.com"))
+        self.assertTrue(scope.domain_allowed("api.example.com"))
+        self.assertFalse(scope.domain_allowed("dev.portal.example.com"))
+        self.assertFalse(scope.domain_allowed("www.example.com"))
+
+    def test_discovered_subdomain_prompt_controls_active_scope(self):
+        args = SimpleNamespace(
+            discovered_subdomains="ask",
+            dry_run=False,
+        )
+        context = SimpleNamespace(domains=("example.com",))
+        enumeration = SimpleNamespace(
+            subdomains=("app.example.com", "api.example.com"),
+        )
+
+        approved = recon.resolve_discovered_subdomain_policy(
+            args,
+            context,
+            enumeration,
+            input_function=lambda _: "yes",
+            interactive=True,
+        )
+        declined = recon.resolve_discovered_subdomain_policy(
+            args,
+            context,
+            enumeration,
+            input_function=lambda _: "no",
+            interactive=True,
+        )
+
+        self.assertEqual(approved, "scan")
+        self.assertEqual(declined, "report-only")
+
+    def test_unlisted_resolved_ip_prompt_controls_direct_ip_scans(self):
+        args = SimpleNamespace(
+            resolved_ip_targets="ask",
+            dry_run=False,
+        )
+        context = SimpleNamespace(
+            scope=recon.build_scope(
+                ["example.com"],
+                ["192.0.2.0/24"],
+            )
+        )
+        dns = SimpleNamespace(
+            missing_ip_addresses=("198.51.100.25",),
+            eligible_ip_addresses=("198.51.100.25",),
+        )
+
+        approved = recon.resolve_resolved_ip_policy(
+            args,
+            context,
+            dns,
+            input_function=lambda _: "y",
+            interactive=True,
+        )
+        declined = recon.resolve_resolved_ip_policy(
+            args,
+            context,
+            dns,
+            input_function=lambda _: "",
+            interactive=True,
+        )
+
+        self.assertEqual(approved, "scan")
+        self.assertEqual(declined, "report-only")
 
     def test_profiles_and_module_overrides(self):
         passive = recon.PROFILES["passive"]
@@ -235,7 +310,10 @@ class ReconAutomationTests(unittest.TestCase):
             domains = root / "domains.txt"
             output = root / "output"
             targets.write_text("192.0.2.10\n192.0.2.0/30\n", encoding="utf-8")
-            domains.write_text("example.com\n", encoding="utf-8")
+            domains.write_text(
+                "portal.example.com\napi.example.com\n",
+                encoding="utf-8",
+            )
 
             returncode = recon.main(
                 [
@@ -279,7 +357,10 @@ class ReconAutomationTests(unittest.TestCase):
             root = Path(temporary_directory)
             domains = root / "domains.txt"
             output = root / "output"
-            domains.write_text("example.com\n", encoding="utf-8")
+            domains.write_text(
+                "portal.example.com\napi.example.com\n",
+                encoding="utf-8",
+            )
 
             returncode = recon.main(
                 [
@@ -324,6 +405,10 @@ class ReconAutomationTests(unittest.TestCase):
                 )
             )
             self.assertEqual(report["summary"]["seed_targets"], 0)
+            self.assertEqual(
+                report["scope"]["domains"],
+                ["api.example.com", "portal.example.com"],
+            )
             self.assertEqual(
                 report["scope"]["derived_ip_targets"],
                 [],

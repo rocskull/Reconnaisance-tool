@@ -23,6 +23,7 @@ class Scope:
         ipaddress.IPv4Network | ipaddress.IPv6Network,
         ...,
     ] = ()
+    allow_subdomains: bool = True
 
     def domain_allowed(self, value: str) -> bool:
         host = value.strip().lower().rstrip(".")
@@ -31,10 +32,12 @@ class Scope:
             for blocked in self.excluded_domains
         ):
             return False
-        return any(
-            host == domain or host.endswith(f".{domain}")
-            for domain in self.domains
-        )
+        if self.allow_subdomains:
+            return any(
+                host == domain or host.endswith(f".{domain}")
+                for domain in self.domains
+            )
+        return host in self.domains
 
     def ip_allowed(self, value: str) -> bool:
         try:
@@ -78,6 +81,8 @@ def build_scope(
     domains: Iterable[str],
     targets: Iterable[str],
     exclusions: Iterable[str] = (),
+    *,
+    allow_subdomains: bool = True,
 ) -> Scope:
     """Build a normalized immutable authorization scope."""
 
@@ -110,6 +115,7 @@ def build_scope(
         tuple(networks),
         tuple(sorted(excluded_domains)),
         tuple(excluded_networks),
+        allow_subdomains,
     )
 
 

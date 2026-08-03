@@ -263,12 +263,14 @@ def write_domain_ip_inventory(
     mapping: dict[str, tuple[str, ...]],
     scope: Scope,
     directory: Path,
+    promoted_addresses: Iterable[str] = (),
 ) -> DomainIpInventory:
     """Write DNS/IP mapping, resolved-IP, and missing-from-CIDR artifacts.
 
     The complete DNS address list remains evidence. ``eligible_addresses``
-    removes explicit exclusions and can safely feed domain-only downstream
-    targeting. ``missing_addresses`` is populated only when CIDRs were given.
+    removes explicit exclusions and represents candidates that may feed
+    downstream targeting only after consent. ``missing_addresses`` is
+    populated only when CIDRs were given.
     """
 
     directory.mkdir(parents=True, exist_ok=True)
@@ -279,6 +281,7 @@ def write_domain_ip_inventory(
         address = ipaddress.ip_address(value)
         return address.version, int(address)
 
+    promoted = set(promoted_addresses)
     resolved_addresses = sorted(
         {
             address
@@ -313,11 +316,19 @@ def write_domain_ip_inventory(
                 status = "IN_CIDR_SCOPE"
                 eligible_addresses.append(address_text)
             elif scope.networks:
-                status = "MISSING_FROM_CIDR"
+                status = (
+                    "USER_AUTHORIZED_ACTIVE_TARGET"
+                    if address_text in promoted
+                    else "MISSING_FROM_CIDR"
+                )
                 eligible_addresses.append(address_text)
                 missing_addresses.append(address_text)
             else:
-                status = "DERIVED_ACTIVE_TARGET"
+                status = (
+                    "DERIVED_ACTIVE_TARGET"
+                    if address_text in promoted
+                    else "DERIVED_CANDIDATE"
+                )
                 eligible_addresses.append(address_text)
             rows.append(
                 (domain, address_text, matching_network, status)

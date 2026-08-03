@@ -83,22 +83,35 @@ DoS- and fuzz-tagged Nuclei templates remain excluded unless
 
 ## Scope controls
 
-The domain file defines authorized domain roots. Discovered names must equal or
-be a subdomain of one of those roots. The optional IP/CIDR file defines
-authorized network ranges.
+The domain file accepts any mixture of root domains and exact subdomains:
 
-After DNS validation, the framework creates a subdomain-to-A/AAAA mapping and
-compares every resolved address with the supplied IP/CIDR scope. Addresses not
-covered by that scope are written to `dnsx/missing_ips_from_cidr.txt` and are
-not promoted as explicit IP targets. Authorized hostname checks still follow
-the domain scope.
+```text
+example.com
+portal.customer.example
+api.customer.example
+```
 
-When `--cidr-file` is omitted or empty, non-excluded A/AAAA addresses resolved
-from authorized domain names become the effective downstream IP scope. They
-are added to `all_targets.txt`, receive the applicable IP-aware ASNMap,
-Uncover, and SSLScan checks, and are accepted by Naabu, httpx, Nmap, TLS, WAF,
-screenshot, and validation stages. Domain names remain in the target set for
-virtual-host and certificate-aware checks:
+Passive enumeration may find additional names below each supplied entry. After
+enumeration, the interactive workflow asks whether those discovered names may
+be DNS-mapped and passed to active hostname scanners. Answering `no` keeps the
+complete discovered list as report evidence but changes the active domain
+boundary to exact entries from the domain file. Therefore, if the file contains
+only `portal.customer.example`, names such as
+`dev.portal.customer.example` will not reach DNS validation or active scans.
+
+Hostname scanning necessarily connects to the infrastructure returned by DNS.
+The prompt states this before consent is accepted.
+
+After approved-name DNS validation, the framework creates a domain-to-A/AAAA
+mapping and compares every address with the supplied IP/CIDR list. A second
+prompt asks whether addresses absent from that list may be added as explicit IP
+literals to downstream ASN, SSL, port, service, and validation scans.
+Answering `no` keeps them in the report and
+`dnsx/missing_ips_from_cidr.txt`, but does not add them as direct IP targets.
+
+When `--cidr-file` is omitted, the second prompt applies to all eligible
+non-excluded addresses derived from the approved DNS names. They are promoted
+only after an affirmative answer:
 
 ```bash
 python recon_automation.py \
@@ -106,6 +119,25 @@ python recon_automation.py \
   --client-name "Example Corp" \
   --output-dir ./recon-results
 ```
+
+For unattended runs, both decisions must be explicit:
+
+```bash
+# Scan discovered names and directly scan derived/unlisted IP addresses
+python recon_automation.py \
+  --discovered-subdomains scan \
+  --resolved-ip-targets scan \
+  --domain-file domains.txt ...
+
+# Keep discoveries and unlisted IPs as evidence; scan exact file entries only
+python recon_automation.py \
+  --discovered-subdomains report-only \
+  --resolved-ip-targets report-only \
+  --domain-file domains.txt ...
+```
+
+The default for both options is `ask`. Noninteractive and dry-run executions
+fail closed to `report-only`; they never infer authorization.
 
 DNS resolution does not prove ownership of shared hosting or CDN
 infrastructure. Use domain-only mode only when the written authorization
@@ -364,6 +396,8 @@ Important artifacts include:
 - `testssl/`, `zap/`, and `gitleaks/` for optional raw scanner evidence
 - `eyewitness/report/`
 - `manifests/client.json`
+- `manifests/scope_authorization.json` - requested/effective subdomain and
+  DNS-derived IP decisions
 - `manifests/tools.json`
 - `logs/`
 

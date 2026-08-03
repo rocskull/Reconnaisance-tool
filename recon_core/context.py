@@ -88,12 +88,28 @@ class RunContext:
             networks=networks,
             excluded_domains=self.scope.excluded_domains,
             excluded_networks=self.scope.excluded_networks,
+            allow_subdomains=self.scope.allow_subdomains,
         )
         return replace(
             self,
             targets=tuple(targets),
             scope=active_scope,
         )
+
+    def with_subdomain_authorization(
+        self,
+        allow_subdomains: bool,
+    ) -> "RunContext":
+        """Return a context with broad or exact domain-name scope."""
+
+        active_scope = Scope(
+            domains=self.scope.domains,
+            networks=self.scope.networks,
+            excluded_domains=self.scope.excluded_domains,
+            excluded_networks=self.scope.excluded_networks,
+            allow_subdomains=allow_subdomains,
+        )
+        return replace(self, scope=active_scope)
 
     @classmethod
     def create(

@@ -91,6 +91,7 @@ from recon_core.execution import (
 from recon_core.execution import run_task as _core_run_task
 from recon_core.html_report import relative_link, render_report
 from recon_core.phases import (
+    authorize_resolved_ip_targets,
     run_discovery_phase,
     run_dns_phase,
     run_derived_target_enumeration,
@@ -205,9 +206,9 @@ def _load_authorized_scope(args) -> tuple[
         raise ValueError("Both input files are empty.")
     if not raw_targets:
         console(
-            "[!] Domain-only mode: resolved A/AAAA addresses will become "
-            "downstream active scan targets. Confirm authorization covers "
-            "the resolved infrastructure, including shared hosting."
+            "[!] Domain-only mode: resolved A/AAAA addresses will be "
+            "inventoried and require explicit authorization before they "
+            "become direct IP scan targets."
         )
 
     exclusions: list[str] = []
@@ -295,6 +296,113 @@ def _resolve_profile(args) -> tuple[
     )
 
 
+def _confirmed(answer: str) -> bool:
+    """Return whether an interactive authorization answer is affirmative."""
+
+    return answer.strip().lower() in {"y", "yes"}
+
+
+def resolve_discovered_subdomain_policy(
+    args,
+    context: RunContext,
+    enumeration,
+    *,
+    input_function=None,
+    interactive: bool | None = None,
+) -> str:
+    """Resolve whether discovered names may enter DNS and active phases."""
+
+    requested = args.discovered_subdomains
+    if requested != "ask":
+        return requested
+    discovered = sorted(
+        set(enumeration.subdomains) - set(context.domains)
+    )
+    if not discovered:
+        console(
+            "[i] No additional subdomains were discovered; exact domain-file "
+            "scope remains active."
+        )
+        return "report-only"
+    if args.dry_run:
+        console(
+            "[i] Dry run: discovered subdomains default to report-only. "
+            "Use --discovered-subdomains scan to preview their inclusion."
+        )
+        return "report-only"
+    if interactive is None:
+        interactive = sys.stdin.isatty()
+    if not interactive:
+        console(
+            f"[i] Noninteractive run: {len(discovered)} discovered "
+            "subdomain(s) remain report-only. Use --discovered-subdomains "
+            "scan to authorize DNS mapping and active hostname scans."
+        )
+        return "report-only"
+    input_function = input_function or input
+    console(
+        f"[?] Passive enumeration found {len(discovered)} additional "
+        "in-scope subdomain(s)."
+    )
+    answer = input_function(
+        "Resolve/map them and include them in active hostname scans? "
+        "Hostname scans connect to their resolved infrastructure. [y/N]: "
+    )
+    return "scan" if _confirmed(answer) else "report-only"
+
+
+def resolve_resolved_ip_policy(
+    args,
+    context: RunContext,
+    dns,
+    *,
+    input_function=None,
+    interactive: bool | None = None,
+) -> str:
+    """Resolve consent for direct scanning of DNS-derived IP literals."""
+
+    requested = args.resolved_ip_targets
+    if requested != "ask":
+        return requested
+    candidates = (
+        dns.missing_ip_addresses
+        if context.scope.networks
+        else dns.eligible_ip_addresses
+    )
+    if not candidates:
+        return "report-only"
+    if args.dry_run:
+        console(
+            "[i] Dry run: DNS-derived IPs default to report-only. Use "
+            "--resolved-ip-targets scan to preview direct-IP inclusion."
+        )
+        return "report-only"
+    if interactive is None:
+        interactive = sys.stdin.isatty()
+    if not interactive:
+        console(
+            f"[i] Noninteractive run: {len(candidates)} DNS-derived IP "
+            "address(es) remain report-only. Use --resolved-ip-targets "
+            "scan to authorize direct IP scans."
+        )
+        return "report-only"
+    input_function = input_function or input
+    source_description = (
+        "not present in the supplied IP/CIDR list"
+        if context.scope.networks
+        else "derived while no IP/CIDR list was supplied"
+    )
+    console(
+        f"[?] DNS mapping found {len(candidates)} eligible IP address(es) "
+        f"{source_description}."
+    )
+    answer = input_function(
+        "Add these IP literals to downstream ASN/SSL/port/service scans? "
+        "[y/N]: "
+    )
+    return "scan" if _confirmed(answer) else "report-only"
+
+
 def _prepare_tools(args, modules: frozenset[str]) -> str:
     """Run dependency preflight and resolve configurable executables."""
 
@@ -364,6 +472,8 @@ def _scan_settings(
     args,
     client_name: str,
     nmap_default_scripts: bool,
+    subdomain_policy: str | None = None,
+    resolved_ip_policy: str | None = None,
 ) -> dict:
     """Return settings that materially affect state comparison."""
 
@@ -398,6 +508,12 @@ def _scan_settings(
         "rdap_endpoint": args.rdap_endpoint,
         "rdap_max_targets": args.rdap_max_targets,
         "rdap_timeout": args.rdap_timeout,
+        "discovered_subdomains": (
+            subdomain_policy or args.discovered_subdomains
+        ),
+        "resolved_ip_targets": (
+            resolved_ip_policy or args.resolved_ip_targets
+        ),
     }
 
 
@@ -471,9 +587,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         katana_depth,
         _scan_settings(args, client_name, nmap_default_scripts),
     )
-    run_id = (
-        f"{timestamp}_{state_fingerprint[:12]}_{uuid.uuid4().hex[:8]}"
-    )
+    run_nonce = uuid.uuid4().hex[:8]
+    run_id = f"{timestamp}_{state_fingerprint[:12]}_{run_nonce}"
     try:
         base_dir = build_run_directory(
             output_root,
@@ -533,9 +648,82 @@ def main(argv: Sequence[str] | None = None) -> int:
         task_retries=DEFAULT_TASK_RETRIES,
     )
     enumeration = run_enumeration_phase(context)
-    dns = run_dns_phase(context, enumeration)
-    active_context = context.with_active_targets(
+    subdomain_policy = resolve_discovered_subdomain_policy(
+        args,
+        context,
+        enumeration,
+    )
+    dns_context = context.with_subdomain_authorization(
+        subdomain_policy == "scan"
+    )
+    dns = run_dns_phase(dns_context, enumeration)
+    resolved_ip_policy = resolve_resolved_ip_policy(
+        args,
+        dns_context,
+        dns,
+    )
+    dns = authorize_resolved_ip_targets(
+        dns_context,
+        dns,
+        resolved_ip_policy == "scan",
+    )
+    active_context = dns_context.with_active_targets(
         list(dns.active_network_targets)
+    )
+    state_fingerprint = scan_fingerprint(
+        dns_context.scope,
+        profile.name,
+        modules,
+        naabu_ports,
+        katana_depth,
+        _scan_settings(
+            args,
+            client_name,
+            nmap_default_scripts,
+            subdomain_policy,
+            resolved_ip_policy,
+        ),
+    )
+    run_id = f"{timestamp}_{state_fingerprint[:12]}_{run_nonce}"
+    authorization_manifest_file = (
+        dirs["manifests"] / "scope_authorization.json"
+    )
+    authorization_manifest_file.write_text(
+        json.dumps(
+            {
+                "requested_discovered_subdomains": (
+                    args.discovered_subdomains
+                ),
+                "effective_discovered_subdomains": subdomain_policy,
+                "discovered_subdomain_count": len(
+                    set(enumeration.subdomains) - set(context.domains)
+                ),
+                "requested_resolved_ip_targets": (
+                    args.resolved_ip_targets
+                ),
+                "effective_resolved_ip_targets": resolved_ip_policy,
+                "resolved_ip_candidate_count": (
+                    len(dns.missing_ip_addresses)
+                    if dns_context.scope.networks
+                    else len(dns.eligible_ip_addresses)
+                ),
+                "promoted_ip_targets": list(dns.derived_ip_targets),
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    client_manifest.update(
+        {
+            "run_id": run_id,
+            "scope_fingerprint": state_fingerprint,
+            "discovered_subdomains": subdomain_policy,
+            "resolved_ip_targets": resolved_ip_policy,
+        }
+    )
+    client_manifest_file.write_text(
+        json.dumps(client_manifest, indent=2),
+        encoding="utf-8",
     )
     derived_enumeration_results = run_derived_target_enumeration(
         active_context,
@@ -655,6 +843,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
         "DNS records": dns.dns_records_json,
         "Subdomain to IP mapping": dns.domain_ip_mapping_file,
+        "Scope authorization decisions": authorization_manifest_file,
         "Resolved IP addresses": dns.resolved_ip_file,
         "IPs missing from supplied CIDR": dns.missing_ip_file,
         "RDAP ownership evidence": dirs["rdap"],
@@ -714,9 +903,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
             "rdap_max_targets": args.rdap_max_targets,
             "rdap_timeout_seconds": args.rdap_timeout,
+            "discovered_subdomains": subdomain_policy,
+            "resolved_ip_targets": resolved_ip_policy,
         },
         "scope": {
-            "domains": list(scope.domains),
+            "domains": list(active_context.scope.domains),
+            "allow_discovered_subdomains": (
+                active_context.scope.allow_subdomains
+            ),
             "networks": [
                 str(network) for network in scope.networks
             ],

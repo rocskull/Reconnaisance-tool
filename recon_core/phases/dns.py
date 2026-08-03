@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
@@ -42,6 +42,7 @@ class DnsOutput:
     puredns_output: Path
     domain_ip_mapping: Mapping[str, tuple[str, ...]]
     resolved_ip_addresses: tuple[str, ...]
+    eligible_ip_addresses: tuple[str, ...]
     missing_ip_addresses: tuple[str, ...]
     active_network_targets: tuple[str, ...]
     derived_ip_targets: tuple[str, ...]
@@ -61,8 +62,13 @@ def run_dns_phase(
     dirs = context.dirs
     modules = context.modules
     results: list[CommandResult] = []
+    discovered_candidates = (
+        enumeration.subdomains
+        if context.scope.allow_subdomains
+        else ()
+    )
     dns_candidates = unique(
-        [*context.domains, *enumeration.subdomains]
+        [*context.domains, *discovered_candidates]
     )
     dns_candidates_file = dirs["dnsx"] / "candidates.txt"
     write_lines(dns_candidates_file, dns_candidates)
@@ -285,28 +291,21 @@ def run_dns_phase(
         dirs["dnsx"],
     )
     derived_ip_targets: list[str] = []
+    active_network_targets = list(context.targets)
     if context.scope.networks:
-        active_network_targets = list(context.targets)
         if ip_inventory.missing_addresses:
             console(
                 f"[!] {len(ip_inventory.missing_addresses)} resolved IP "
-                "address(es) are outside the supplied CIDR scope; "
+                "address(es) are absent from the supplied CIDR scope and "
+                "require separate authorization before direct IP scans; "
                 f"evidence: {ip_inventory.missing_file}"
             )
-    else:
-        derived_ip_targets = list(ip_inventory.eligible_addresses)
-        active_network_targets = list(derived_ip_targets)
-        if derived_ip_targets:
+    elif ip_inventory.eligible_addresses:
+        if not context.dry_run:
             console(
-                f"[+] No CIDR scope supplied; promoting "
-                f"{len(derived_ip_targets)} domain-derived IP address(es) "
-                "to the downstream active target set."
-            )
-        elif not context.dry_run:
-            console(
-                "[!] No CIDR scope was supplied and DNS produced no "
-                "eligible IP addresses; IP-based downstream tasks may "
-                "have no targets."
+                f"[i] DNS produced {len(ip_inventory.eligible_addresses)} "
+                "eligible IP address(es); authorization is required before "
+                "they become direct IP scan targets."
             )
 
     all_targets = unique(
@@ -336,10 +335,62 @@ def run_dns_phase(
         puredns_output,
         MappingProxyType(dict(domain_ip_mapping)),
         ip_inventory.resolved_addresses,
+        ip_inventory.eligible_addresses,
         ip_inventory.missing_addresses,
         tuple(active_network_targets),
         tuple(derived_ip_targets),
         ip_inventory.mapping_file,
         ip_inventory.resolved_file,
         ip_inventory.missing_file,
+    )
+
+
+def authorize_resolved_ip_targets(
+    context: RunContext,
+    dns: DnsOutput,
+    include_unlisted: bool,
+) -> DnsOutput:
+    """Apply explicit consent to DNS-derived direct-IP targets.
+
+    Resolved addresses already represented by an authorized CIDR need no
+    promotion. Addresses absent from the supplied list, or all eligible
+    addresses in domain-only mode, are promoted only after opt-in.
+    """
+
+    candidates = (
+        list(dns.missing_ip_addresses)
+        if context.scope.networks
+        else list(dns.eligible_ip_addresses)
+    )
+    derived = candidates if include_unlisted else []
+    active_network_targets = unique([*context.targets, *derived])
+    all_targets = unique(
+        [
+            *active_network_targets,
+            *context.domains,
+            *dns.validated_subdomains,
+        ]
+    )
+    write_lines(dns.all_targets_file, all_targets)
+    write_domain_ip_inventory(
+        dict(dns.domain_ip_mapping),
+        context.scope,
+        context.dirs["dnsx"],
+        promoted_addresses=derived,
+    )
+    if derived:
+        console(
+            f"[+] Promoted {len(derived)} explicitly authorized "
+            "DNS-derived IP address(es) into downstream direct-IP scans."
+        )
+    elif candidates:
+        console(
+            f"[i] Kept {len(candidates)} DNS-derived IP address(es) as "
+            "report evidence only; they were not added as direct IP targets."
+        )
+    return replace(
+        dns,
+        all_targets=tuple(all_targets),
+        active_network_targets=tuple(active_network_targets),
+        derived_ip_targets=tuple(derived),
     )

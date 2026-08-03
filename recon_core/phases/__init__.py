@@ -1,7 +1,11 @@
 """Execution phases for the external reconnaissance pipeline."""
 
 from .discovery import DiscoveryOutput, run_discovery_phase
-from .dns import DnsOutput, run_dns_phase
+from .dns import (
+    DnsOutput,
+    authorize_resolved_ip_targets,
+    run_dns_phase,
+)
 from .enrichment import EnrichmentOutput, run_enrichment_phase
 from .enumeration import (
     EnumerationOutput,
@@ -13,6 +17,7 @@ from .validation import ValidationOutput, run_validation_phase
 __all__ = [
     "DiscoveryOutput",
     "DnsOutput",
+    "authorize_resolved_ip_targets",
     "EnrichmentOutput",
     "EnumerationOutput",
     "ValidationOutput",

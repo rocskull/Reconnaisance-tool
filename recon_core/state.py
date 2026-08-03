@@ -23,6 +23,7 @@ def scope_fingerprint(scope: Scope) -> str:
         "excluded_networks": [
             str(network) for network in scope.excluded_networks
         ],
+        "allow_subdomains": scope.allow_subdomains,
     }
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True).encode("utf-8")

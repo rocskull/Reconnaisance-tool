@@ -147,7 +147,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--domain-file",
         type=Path,
-        help="File containing domains",
+        help="File containing root domains and/or exact subdomains",
+    )
+    parser.add_argument(
+        "--discovered-subdomains",
+        choices=("ask", "scan", "report-only"),
+        default="ask",
+        help=(
+            "Whether passively discovered subdomains may be DNS-mapped "
+            "and passed to active scanners; noninteractive 'ask' runs "
+            "fail closed to report-only"
+        ),
+    )
+    parser.add_argument(
+        "--resolved-ip-targets",
+        choices=("ask", "scan", "report-only"),
+        default="ask",
+        help=(
+            "Whether resolved IPs absent from the supplied IP/CIDR list "
+            "may become direct scan targets; noninteractive 'ask' runs "
+            "fail closed to report-only"
+        ),
     )
     parser.add_argument(
         "--output-dir",

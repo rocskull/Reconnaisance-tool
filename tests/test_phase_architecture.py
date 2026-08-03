@@ -11,6 +11,7 @@ from recon_core.context import FrozenNamespace, RunContext
 from recon_core.execution import CommandResult
 from recon_core.phases import (
     EnumerationOutput,
+    authorize_resolved_ip_targets,
     run_discovery_phase,
     run_dns_phase,
     run_enrichment_phase,
@@ -83,7 +84,7 @@ class PhaseArchitectureTests(unittest.TestCase):
         self.assertTrue(promoted.scope.ip_allowed("192.0.2.25"))
         self.assertEqual(promoted.targets, ("192.0.2.25",))
 
-    def test_dns_phase_promotes_ips_when_cidr_is_absent(self):
+    def test_dns_phase_requires_consent_for_ip_missing_from_supplied_list(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             dirs = {
@@ -100,11 +101,14 @@ class PhaseArchitectureTests(unittest.TestCase):
                     puredns_trusted_resolvers=None,
                     dkim_selector=[],
                 ),
-                scope=build_scope(["example.com"], []),
+                scope=build_scope(
+                    ["example.com"],
+                    ["192.0.2.0/30"],
+                ),
                 profile_name="balanced",
                 modules=frozenset({"dnsx"}),
                 domains=["example.com"],
-                targets=[],
+                targets=["192.0.2.0/30"],
                 dirs=dirs,
                 cloud_enum_command="cloud_enum",
                 naabu_ports="top-100",
@@ -133,7 +137,7 @@ class PhaseArchitectureTests(unittest.TestCase):
                             json.dumps(
                                 {
                                     "host": "app.example.com",
-                                    "a": ["192.0.2.25"],
+                                    "a": ["198.51.100.25"],
                                 }
                             )
                             + "\n",
@@ -155,12 +159,30 @@ class PhaseArchitectureTests(unittest.TestCase):
                 side_effect=fake_parallel,
             ):
                 output = run_dns_phase(context, enumeration)
+            authorized = authorize_resolved_ip_targets(
+                context,
+                output,
+                True,
+            )
+            mapping_text = output.domain_ip_mapping_file.read_text(
+                encoding="utf-8"
+            )
 
-        self.assertEqual(output.derived_ip_targets, ("192.0.2.25",))
-        self.assertIn("192.0.2.25", output.all_targets)
+        self.assertEqual(output.derived_ip_targets, ())
+        self.assertNotIn("198.51.100.25", output.all_targets)
+        self.assertEqual(
+            output.missing_ip_addresses,
+            ("198.51.100.25",),
+        )
+        self.assertEqual(
+            authorized.derived_ip_targets,
+            ("198.51.100.25",),
+        )
+        self.assertIn("198.51.100.25", authorized.all_targets)
+        self.assertIn("USER_AUTHORIZED_ACTIVE_TARGET", mapping_text)
         self.assertEqual(
             output.domain_ip_mapping["app.example.com"],
-            ("192.0.2.25",),
+            ("198.51.100.25",),
         )
 
 
